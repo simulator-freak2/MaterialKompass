@@ -34,8 +34,8 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "overrides": {
-    "body-parser": "2.3.0",
+    "body-parser": "2.4.0",
     "deepmerge-ts": "8.0.1",
-    "qs": "6.16.0"
+    "qs": "6.17.2"
   }
 }
