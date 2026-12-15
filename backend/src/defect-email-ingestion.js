@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require('node:crypto');
+const path = require('node:path');
 
 // Mail parsing, image conversion, PDF rendering and OCR are optional but
 // comparatively heavy. Load each capability on first use so the regular API
@@ -283,13 +284,27 @@ async function pdfJs() {
   return pdfJsPromise;
 }
 
+// Render the 14 PDF standard fonts (e.g. Helvetica in filled form fields) from
+// the font files bundled with pdfjs-dist instead of the host's system fonts.
+// Otherwise hosts without matching fonts render form-field text invisibly, so
+// OCR results depend on the machine rather than the document.
+const PDF_STANDARD_FONT_DATA_URL = `${path.join(
+  path.dirname(require.resolve('pdfjs-dist/package.json')),
+  'standard_fonts',
+)}${path.sep}`;
+
+function pdfDocumentOptions(bytes) {
+  return {
+    data: new Uint8Array(bytes),
+    useSystemFonts: false,
+    standardFontDataUrl: PDF_STANDARD_FONT_DATA_URL,
+    isEvalSupported: false,
+  };
+}
+
 async function renderPdfPages(bytes) {
   const pdfjs = await pdfJs();
-  const task = pdfjs.getDocument({
-    data: new Uint8Array(bytes),
-    useSystemFonts: true,
-    isEvalSupported: false,
-  });
+  const task = pdfjs.getDocument(pdfDocumentOptions(bytes));
   try {
     const document = await task.promise;
     const pages = [];
@@ -316,11 +331,7 @@ async function renderPdfPages(bytes) {
 
 async function extractPdfText(bytes) {
   const pdfjs = await pdfJs();
-  const task = pdfjs.getDocument({
-    data: new Uint8Array(bytes),
-    useSystemFonts: true,
-    isEvalSupported: false,
-  });
+  const task = pdfjs.getDocument(pdfDocumentOptions(bytes));
   try {
     const document = await task.promise;
     const pages = [];
@@ -554,6 +565,11 @@ function createDefectEmailService({
       .greyscale()
       .normalize()
       .threshold(205)
+      // Text in a filled field starts right at the crop edge. A white margin
+      // keeps Tesseract from misreading the clipped first glyph (e.g. e -> g).
+      .extend({
+        top: 24, bottom: 24, left: 48, right: 48, background: '#ffffff',
+      })
       .png()
       .toBuffer();
     return cleanOcrField(await ocrImage(

@@ -195,19 +195,22 @@ test('digital email report is recognized, created and keeps report plus email bo
   }
 });
 
-test('sender address repairs a matching ri-to-n OCR error in the report address', async () => {
+test('sender address repairs a matching ri-to-n OCR error in the report address', async (t) => {
   const app = createApp();
+  // Stop the mail monitor even when an assertion fails; otherwise its timer
+  // keeps the test process alive until the CI job times out.
+  t.after(() => app.locals.defectEmailService.stop());
   const result = await ingestInDefaultOrganization(
     app,
     mailWithAttachment(await filledReportPdf({ email: 'enka@example.org' })),
     { mailbox: 'INBOX', uid: 28, uidValidity: '10' },
   );
   assert.equal(result.entry.extractedData.contactEmail, 'erika@example.org');
-  await app.locals.defectEmailService.stop();
 });
 
-test('legacy report checkbox names are recognized', async () => {
+test('legacy report checkbox names are recognized', async (t) => {
   const app = createApp();
+  t.after(() => app.locals.defectEmailService.stop());
   const result = await ingestInDefaultOrganization(
     app,
     mailWithAttachment(await legacyFilledReportPdf()),
@@ -216,7 +219,6 @@ test('legacy report checkbox names are recognized', async () => {
   assert.equal(result.entry.status, 'processed');
   assert.equal(result.entry.extractedData.operationalSafety, 'Eingeschränkt');
   assert.equal(result.entry.extractedData.riskLevel, 'Mittel');
-  await app.locals.defectEmailService.stop();
 });
 
 test('template download supports blank and item-prefilled variants', async () => {
@@ -312,8 +314,9 @@ test('incomplete report waits for review and can be completed through the queue 
   }
 });
 
-test('locally rendered scans are recognized as report pages rather than damage photos', async () => {
+test('locally rendered scans are recognized as report pages rather than damage photos', async (t) => {
   const app = createApp();
+  t.after(() => app.locals.defectEmailService.stop());
   const reportPdf = await filledReportPdf();
   const pages = await renderPdfPages(reportPdf);
   const result = await ingestInDefaultOrganization(app, mailWithImages(pages), {
@@ -331,11 +334,11 @@ test('locally rendered scans are recognized as report pages rather than damage p
   assert.match(result.entry.extractedData.description, /Kettenschutz/);
   assert.match(result.entry.extractedData.description, /verriegelt werden/);
   assert.equal(result.entry.extractedData.operationalSafety, 'Nicht einsatzfähig');
-  await app.locals.defectEmailService.stop();
 });
 
-test('image-only scan PDFs are OCRed and prefill the review fields', async () => {
+test('image-only scan PDFs are OCRed and prefill the review fields', async (t) => {
   const app = createApp();
+  t.after(() => app.locals.defectEmailService.stop());
   const renderedPages = await renderPdfPages(await filledReportPdf());
   const scan = await PDFDocument.create();
   for (const pageImage of renderedPages) {
@@ -358,5 +361,4 @@ test('image-only scan PDFs are OCRed and prefill the review fields', async () =>
   assert.equal(result.entry.extractedData.contactEmail, 'erika@example.org');
   assert.match(result.entry.extractedData.description, /Kettenschutz/);
   assert.equal(result.entry.extractedData.operationalSafety, 'Nicht einsatzfähig');
-  await app.locals.defectEmailService.stop();
 });
