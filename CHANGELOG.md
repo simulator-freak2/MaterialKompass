@@ -10,6 +10,14 @@
 
 ## Unveroeffentlicht
 
+- Mängel-E-Mails: PDFs werden für die Texterkennung mit den in pdf.js
+  mitgelieferten Standardschriften gerendert. Bisher blieb Formulartext auf
+  Systemen ohne passende Schriften (z. B. im Alpine-Container) unsichtbar.
+  Feldausschnitte erhalten vor der OCR einen weißen Rand, damit das erste
+  Zeichen zuverlässig erkannt wird.
+- CI: Flutter auf 3.47.7 festgelegt (Flutter 3.50 bricht `flutter analyze` und
+  den Web-Build ab), Zeitlimit für den Backend-Job, und die Mängel-E-Mail-Tests
+  räumen den Mail-Dienst auch bei Fehlschlägen auf, statt die CI zu blockieren.
 - Kistenverwaltung: Einzelstücke als Kisten führen und mit Einzelstücken,
   Teilmengen, Kleidung und Unterkisten packen. Der Inhalt wird gesperrt und wandert
   bei Umbuchung, Ausgabe und Fahrzeugbeladung mit. Dazu kommen versionierte
