@@ -288,10 +288,13 @@ async function pdfJs() {
 // the font files bundled with pdfjs-dist instead of the host's system fonts.
 // Otherwise hosts without matching fonts render form-field text invisibly, so
 // OCR results depend on the machine rather than the document.
+// pdfjs-dist only accepts factory URLs that end in "/" and reads them with
+// fs.readFile in Node, so use forward slashes on every platform (Windows
+// accepts them too) instead of path.sep, which is a backslash on Windows.
 const PDF_STANDARD_FONT_DATA_URL = `${path.join(
   path.dirname(require.resolve('pdfjs-dist/package.json')),
   'standard_fonts',
-)}${path.sep}`;
+).split(path.sep).join('/')}/`;
 
 function pdfDocumentOptions(bytes) {
   return {
