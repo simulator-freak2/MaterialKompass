@@ -57,18 +57,6 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
-# local_auth_windows compiles with the removed MSVC option /await. Since
-# MSVC 14.5x (Visual Studio 18) the STL rejects it with error STL1011. The
-# plugin already uses C++20, whose native coroutines C++/WinRT supports, so
-# the option is dropped here until the plugin removes it itself.
-if(TARGET local_auth_windows_plugin)
-  get_target_property(LOCAL_AUTH_COMPILE_OPTIONS local_auth_windows_plugin COMPILE_OPTIONS)
-  if(LOCAL_AUTH_COMPILE_OPTIONS)
-    list(REMOVE_ITEM LOCAL_AUTH_COMPILE_OPTIONS "/await")
-    set_target_properties(local_auth_windows_plugin PROPERTIES COMPILE_OPTIONS "${LOCAL_AUTH_COMPILE_OPTIONS}")
-  endif()
-endif()
-
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

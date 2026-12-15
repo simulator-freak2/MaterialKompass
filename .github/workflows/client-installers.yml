@@ -17,7 +17,10 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    # windows-latest bringt Visual Studio 18 (MSVC 14.5x) mit, dessen STL die von
+    # local_auth_windows benötigte Option /await ablehnt (STL1011). Ohne /await
+    # kompiliert das Plugin nicht (C3773), daher bis zu einem Plugin-Update VS 2022.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
