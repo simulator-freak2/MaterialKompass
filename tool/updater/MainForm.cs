@@ -633,13 +633,12 @@ internal sealed class MainForm : Form
 
         if (_buildMode.SelectedIndex == 0)
         {
-            var result = await CommandRunner.RunAsync("gh.exe",
-            [
-                "workflow", "run", "client-installers.yml", "--ref", _branch.Text.Trim(),
-                "-f", $"version={_version.Text.Trim()}", "-f", $"api_base_url={_apiUrl.Text.Trim()}",
-            ], _repositoryRoot, Log, Token);
-            if (!result.Success) throw new InvalidOperationException("GitHub-Workflow konnte nicht gestartet werden.");
-            Log("Das lokale Webpaket ist bereit. GitHub Actions wurde für die Installer gestartet; deren Build läuft noch. Vor einem Installer-Deployment die fertigen Artefakte des passenden Laufs nach releases herunterladen. Signaturen setzen eingerichtete Zertifikate voraus.");
+            if (!_native.Checked)
+            {
+                Log("Web-Build wurde erstellt. Native Installer sind nicht ausgewählt; GitHub Actions wird nicht gestartet.");
+                return;
+            }
+            await BuildInstallersWithGitHubActionsAsync();
             return;
         }
 
@@ -683,6 +682,105 @@ internal sealed class MainForm : Form
         }
         else Log("Authenticator wurde übersprungen: authenticator/android/key.properties fehlt.");
         Log("Lokale Prüf-Builds wurden erstellt. Linux, macOS und iOS benötigen passende Buildsysteme oder GitHub Actions.");
+    }
+
+    // Dateinamen, die deploy-package.ps1 als native Installer veröffentlicht.
+    // Das Webpaket wird lokal gebaut und hier bewusst nicht überschrieben.
+    private static readonly string[] NativeReleaseFiles =
+    [
+        "MaterialKompass-Windows.exe", "MaterialKompass-Linux.deb",
+        "MaterialKompass-Android.apk", "MaterialKompass-Authenticator-Android.apk",
+        "MaterialKompass-iOS.ipa", "MaterialKompass-macOS.dmg",
+    ];
+
+    private async Task BuildInstallersWithGitHubActionsAsync()
+    {
+        var branch = _branch.Text.Trim();
+        if (string.IsNullOrWhiteSpace(branch))
+            throw new InvalidOperationException("Für GitHub Actions muss ein Git-Branch eingetragen sein.");
+        Log($"GitHub Actions baut den Stand von origin/{branch}. Lokale, nicht gepushte Änderungen sind darin nicht enthalten.");
+
+        var dispatchedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var start = await CommandRunner.RunAsync("gh.exe",
+        [
+            "workflow", "run", "client-installers.yml", "--ref", branch,
+            "-f", $"version={_version.Text.Trim()}", "-f", $"api_base_url={_apiUrl.Text.Trim()}",
+        ], _repositoryRoot, Log, Token);
+        if (!start.Success) throw new InvalidOperationException("GitHub-Workflow konnte nicht gestartet werden. Ist gh installiert und mit \"gh auth login\" angemeldet?");
+
+        var runId = await FindDispatchedRunAsync(branch, dispatchedAt);
+        Log($"GitHub-Actions-Lauf {runId} gestartet. Der Updater wartet auf alle Plattform-Builds (typisch 15–30 Minuten).");
+        var conclusion = await WaitForRunAsync(runId);
+        if (conclusion != "success")
+            throw new InvalidOperationException($"GitHub-Actions-Lauf {runId} endete mit \"{conclusion}\". Es wurden keine Installer übernommen. Details: gh run view {runId} --log-failed");
+
+        var downloadDirectory = Path.Combine(_repositoryRoot, "tmp", "updater", $"actions-{runId}");
+        if (Directory.Exists(downloadDirectory)) Directory.Delete(downloadDirectory, recursive: true);
+        var download = await CommandRunner.RunAsync("gh.exe",
+            ["run", "download", runId.ToString(), "--dir", downloadDirectory], _repositoryRoot, Log, Token);
+        if (!download.Success) throw new InvalidOperationException($"Artefakte von Lauf {runId} konnten nicht heruntergeladen werden.");
+
+        var releases = Path.Combine(_repositoryRoot, "releases");
+        Directory.CreateDirectory(releases);
+        var copied = new List<string>();
+        foreach (var name in NativeReleaseFiles)
+        {
+            var source = Directory.EnumerateFiles(downloadDirectory, name, SearchOption.AllDirectories).FirstOrDefault();
+            var target = Path.Combine(releases, name);
+            // Alte Dateien entfernen, damit nie ein veralteter Installer mitveröffentlicht wird.
+            if (File.Exists(target)) File.Delete(target);
+            if (source is null) continue;
+            File.Copy(source, target);
+            copied.Add(name);
+        }
+        Directory.Delete(downloadDirectory, recursive: true);
+        if (copied.Count == 0)
+            throw new InvalidOperationException($"Lauf {runId} enthielt keine veröffentlichbaren Installer.");
+        Log($"Installer aus Lauf {runId} nach releases übernommen: {string.Join(", ", copied)}.");
+        Log("iOS wird nur veröffentlicht, wenn eine signierte MaterialKompass-iOS.ipa vorliegt. Jetzt Sicherheitsvorschau und Deployment ausführen.");
+    }
+
+    private async Task<long> FindDispatchedRunAsync(string branch, DateTimeOffset notBefore)
+    {
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), Token);
+            var list = await CommandRunner.RunAsync("gh.exe",
+            [
+                "run", "list", "--workflow", "client-installers.yml", "--branch", branch,
+                "--event", "workflow_dispatch", "--limit", "5", "--json", "databaseId,createdAt",
+            ], _repositoryRoot, _ => { }, Token);
+            if (!list.Success) continue;
+            foreach (var run in JsonDocument.Parse(list.Output).RootElement.EnumerateArray())
+            {
+                if (run.GetProperty("createdAt").GetDateTimeOffset() >= notBefore)
+                    return run.GetProperty("databaseId").GetInt64();
+            }
+        }
+        throw new InvalidOperationException("Der gestartete GitHub-Actions-Lauf wurde nicht gefunden. Bitte auf GitHub prüfen.");
+    }
+
+    private async Task<string> WaitForRunAsync(long runId)
+    {
+        var lastStatus = string.Empty;
+        while (true)
+        {
+            var view = await CommandRunner.RunAsync("gh.exe",
+                ["run", "view", runId.ToString(), "--json", "status,conclusion"], _repositoryRoot, _ => { }, Token);
+            if (view.Success)
+            {
+                var root = JsonDocument.Parse(view.Output).RootElement;
+                var status = root.GetProperty("status").GetString() ?? string.Empty;
+                if (status != lastStatus)
+                {
+                    Log($"GitHub-Actions-Lauf {runId}: {status}");
+                    lastStatus = status;
+                }
+                if (status == "completed")
+                    return root.GetProperty("conclusion").GetString() ?? "unbekannt";
+            }
+            await Task.Delay(TimeSpan.FromSeconds(30), Token);
+        }
     }
 
     private async Task DeployAsync(bool dryRun)

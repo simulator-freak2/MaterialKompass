@@ -173,7 +173,12 @@ einem Provider-Proxy gelten dieselben beiden lokalen Ziele.
 4. Optional eine Commitnachricht eintragen und **Git committen & pushen** ausführen.
    Der Updater zeigt Zielbranch und Dateien vorab an, blockiert typische
    Geheimdateinamen und führt ausschließlich einen normalen Push ohne Force aus.
-5. Plattformpakete lokal oder über GitHub Actions bauen. Der Android-Build erzeugt
+5. Plattformpakete lokal oder über GitHub Actions bauen. Mit der Buildquelle
+   **GitHub Actions** und angehaktem **Native Installer** startet **Apps bauen** den
+   Workflow `client-installers.yml` für den eingetragenen Branch, wartet auf alle
+   Plattform-Builds und legt die fertigen Installer automatisch in `releases`. Dafür
+   muss `gh` installiert und mit `gh auth login` angemeldet sein, und der Stand muss
+   gepusht sein. Das Webpaket wird weiterhin lokal gebaut. Der Android-Build erzeugt
    sowohl `MaterialKompass-Android.apk` als auch die separate
    `MaterialKompass-Authenticator-Android.apk`; beide gehören für die Veröffentlichung
    in den Ordner `releases`.
